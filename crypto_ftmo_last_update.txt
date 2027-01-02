@@ -1,7 +1,7 @@
 mode=RAW_EXOGENOUS_PITVAULT_V33 (0% strategy code)
-updated_utc=2027-01-02 04:01:31 UTC
-ts_last_utc=1798862400
-ts_last_iso=2027-01-02 04:00:00 UTC
+updated_utc=2027-01-02 05:01:30 UTC
+ts_last_utc=1798866000
+ts_last_iso=2027-01-02 05:00:00 UTC
 rows=3600
 cols=64
 bytes=1872032
@@ -9,5 +9,5 @@ five_gate_audit=PASS
 sources_ok=38/38
 news_status=cached(n=509)
 news_count=509
-elapsed_sec=3.12
-pv_fetch_sec=3.11
+elapsed_sec=2.76
+pv_fetch_sec=2.75
