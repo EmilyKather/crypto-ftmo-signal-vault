@@ -1,0 +1,105 @@
+name: Hourly Crypto FTMO PitVault Update
+
+on:
+  schedule:
+    - cron: "5 * * * *"
+  workflow_dispatch:
+    inputs:
+      compact_history:
+        description: "Force orphan history compaction to 1 commit"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: crypto-ftmo-hourly
+  cancel-in-progress: false
+
+jobs:
+  update-crypto-pitvault:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: pip install --no-cache-dir -r requirements.txt
+
+      - name: Update rolling 3600-row PitVault & Red News (0% strategy code)
+        env:
+          CRYPTO_FORCE_US_FALLBACK: "1"
+        run: python update_crypto_ftmo_cloud.py
+
+      - name: Commit and push PitVault (resync-retry + daily 00:xx UTC compaction)
+        env:
+          FORCE_COMPACT: ${{ inputs.compact_history }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          TODAY_UTC="$(date -u +'%Y-%m-%d')"
+          HOUR_UTC="$(date -u +'%H')"
+
+          should_compact() {
+            local head_msg
+            head_msg="$(git log -1 --format=%s 2>/dev/null || true)"
+            if [ "${FORCE_COMPACT:-false}" = "true" ]; then
+              echo 1
+            elif [ "${HOUR_UTC}" = "00" ] && [[ "${head_msg}" != *"compact snapshot ${TODAY_UTC}"* ]]; then
+              echo 1
+            else
+              echo 0
+            fi
+          }
+
+          commit_and_push_once() {
+            local mode_compact="$1"
+            local stamp
+            stamp="$(date -u +'%H:%M UTC')"
+            if [ "${mode_compact}" = "1" ]; then
+              git checkout --orphan compact_main
+              git add -A
+              git commit -m "chore(pitvault): compact snapshot ${TODAY_UTC} ${stamp}"
+              git branch -M compact_main main
+              git push --force-with-lease origin main
+            else
+              git add crypto_ftmo_pit_vault.bin crypto_ftmo_red_news_utc.csv crypto_ftmo_last_update.txt
+              if git diff --cached --quiet; then
+                echo "No changes to commit."
+                return 0
+              fi
+              git commit -m "chore(pitvault): hourly raw vault ${TODAY_UTC} ${stamp}"
+              git push origin main
+            fi
+          }
+
+          for i in 1 2 3; do
+            DO_COMPACT="$(should_compact)"
+            echo "Attempt ${i}/3 | DO_COMPACT=${DO_COMPACT} | HOUR_UTC=${HOUR_UTC} | FORCE_COMPACT=${FORCE_COMPACT:-false}"
+            if commit_and_push_once "${DO_COMPACT}"; then
+              exit 0
+            fi
+            if [ "${i}" -eq 3 ]; then
+              echo "FATAL: git push failed after 3 attempts"
+              exit 1
+            fi
+            echo "Push rejected (attempt ${i}/3) -> resyncing origin/main & re-running updater..."
+            sleep 3
+            git fetch origin main
+            git checkout -B main origin/main
+            CRYPTO_FORCE_US_FALLBACK=1 python update_crypto_ftmo_cloud.py
+          done
+          exit 1

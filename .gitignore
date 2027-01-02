@@ -1,0 +1,9 @@
+__pycache__/
+*.py[cod]
+*.tmp
+*.cfg
+.env
+*.log
+*.pyc
+*.tmp*
+*.bak
